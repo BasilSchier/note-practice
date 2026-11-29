@@ -156,7 +156,7 @@
     for (let i = 0; i < n; i++) { d[i] = data[i] - mean; rms += d[i] * d[i]; }
     rms = Math.sqrt(rms / n);
     levelEl.style.width = Math.min(100, rms * 400) + "%";
-    if (rms < 0.01) return -1;
+    if (rms < 0.02) return -1;
 
     const cum = new Float64Array(n + 1);     
     for (let i = 0; i < n; i++) cum[i + 1] = cum[i] + d[i] * d[i];
@@ -239,7 +239,7 @@
     msg.textContent = "";
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
+        audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true }
       });
     } catch (err) {
       msg.textContent = "Microphone access was blocked. Allow it in your browser's site settings, then try again.";
