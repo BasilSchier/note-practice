@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Note detector</title>
+<style>
+  :root {
+    --bg: #e5e1ee; --ink: #14202f; --muted: #607186; --accent: #1b6fa8;
+    --good: #299c63; --bad: #d4412b; --track: #c6d1da;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #101a22; --ink: #e6eef4; --muted: #8ea2b2; --accent: #5cb2ea; --good: #4cd09a; --bad: #ff6b5e; --track: #22323f; }
+  }
+  * { box-sizing: border-box; }
+  html { height: 100%; }
+  body { margin: 0; min-height: 100%; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: "Iowan Old Style", Palatino, Georgia, serif;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 24px; text-align: center;
+  }
+  main { width: 100%; max-width: 460px; margin-block: auto; }
+  #note {
+    font-size: clamp(7rem, 32vw, 12rem); line-height: 1; margin: 0;
+    font-weight: 500; letter-spacing: -0.03em; min-height: 1em;
+    transition: color .15s;
+  }
+  #note.wrong { color: var(--bad); }
+  #note.hit, #prompt.hit { color: var(--good); }
+  .stage { position: relative; }
+  .stage > * { transition: opacity .2s; }
+  .stage.off > :not(.overlay) { opacity: .3; }
+  .overlay { position: absolute; inset: -8px; display: flex; align-items: center; justify-content: center;
+    background: color-mix(in srgb, var(--bg) 40%, transparent); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); border-radius: 20px; }
+  .overlay[hidden] { display: none; }
+  .card { background: var(--bg); border: 1.5px solid var(--track); border-radius: 18px; padding: 22px 28px 20px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.28); max-width: 320px; }
+  .card p { margin: 0; }
+  .card .title { font-size: 1.25rem; }
+  .card .hint { color: var(--muted); font-size: .95rem; margin-top: 6px; }
+  .card button { margin-top: 18px; }
+  .card #msg { margin-top: 12px; color: var(--bad); }
+  #prompt { font-size: clamp(3rem, 15vw, 5rem); font-weight: 500; line-height: 1.1; margin: 0 0 20px; transition: color .15s; }
+  .settings { border: 0; padding: 0; margin: 24px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: .95rem; }
+  .settings + .settings { margin-top: 10px; }
+  .settings:not(:last-of-type) { padding-bottom: 0; }
+  #note.long { font-size: clamp(4.5rem, 22vw, 8rem); }
+  .settings legend { float: left; padding: 0; margin-right: 8px; }
+  .settings label { position: relative; }
+  .settings input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+  .settings span { display: inline-block; padding: 6px 14px; border-radius: 999px; border: 1.5px solid var(--track); cursor: pointer; }
+  .settings input:checked + span { border-color: var(--ink); color: var(--ink); }
+  .settings input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+  #note sub { font-size: .28em; letter-spacing: 0; margin-left: .05em; color: var(--muted); }
+  #freq { margin: 8px 0 28px; color: var(--muted); font-size: 1.15rem; font-variant-numeric: tabular-nums; min-height: 1.5em; }
+  .gauge { position: relative; height: 56px; margin: 0 auto 6px; }
+  .gauge .track { position: absolute; left: 0; right: 0; top: 26px; height: 4px; background: var(--track); border-radius: 2px; }
+  .gauge .tick { position: absolute; top: 18px; width: 2px; height: 20px; background: var(--track); transform: translateX(-1px); }
+  .gauge .tick.mid { background: var(--ink); top: 10px; height: 36px; }
+  #needle {
+    position: absolute; top: 8px; left: 50%; width: 6px; height: 40px; border-radius: 3px;
+    background: var(--accent); transform: translateX(-3px); opacity: .25;
+    transition: left .12s ease-out, opacity .2s, background .2s;
+  }
+  .ends { display: flex; justify-content: space-between; color: var(--muted); font-size: .9rem; }
+  #cents { margin: 14px 0 0; font-size: 1.05rem; color: var(--muted); min-height: 1.5em; font-variant-numeric: tabular-nums; }
+  .level { height: 6px; background: var(--track); border-radius: 3px; margin: 32px auto 0; overflow: hidden; }
+  #level { height: 100%; width: 0; background: var(--accent); transition: width .08s; }
+  button {
+    margin-top: 28px; font: inherit; font-size: 1.1rem; padding: 12px 28px;
+    border-radius: 999px; border: 2px solid var(--ink); background: var(--ink); color: var(--bg); cursor: pointer;
+  }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  #msg { margin-top: 16px; color: var(--muted); min-height: 1.4em; font-size: .95rem; }
+</style>
+</head>
+<body>
+<main>
+  <h2 id="prompt" aria-live="polite">Play a note</h2>
+
+  <div class="stage off" id="stage">
+    <h1 id="note">–</h1>
+    <p id="freq">Press start and play or sing a note.</p>
+
+    <div class="gauge" aria-hidden="true">
+      <div class="track"></div>
+      <div class="tick" style="left:0%"></div>
+      <div class="tick" style="left:25%"></div>
+      <div class="tick mid" style="left:50%"></div>
+      <div class="tick" style="left:75%"></div>
+      <div class="tick" style="left:100%"></div>
+      <div id="needle"></div>
+    </div>
+    <div class="ends" aria-hidden="true"><span>flat</span><span>sharp</span></div>
+    <p id="cents"></p>
+
+    <div class="overlay" id="overlay" role="dialog" aria-label="Start listening">
+      <div class="card">
+        <p class="title">Not listening yet</p>
+        <p class="hint">Start, then allow microphone access.</p>
+        <button id="start">Start listening</button>
+        <p id="msg"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="level" aria-hidden="true"><div id="level"></div></div>
+  <button id="toggle" hidden>Stop listening</button>
+</main>
+
+<fieldset class="settings">
+  <legend>Accidentals</legend>
+  <label><input type="radio" name="style" value="sharp" checked><span>Sharps ♯</span></label>
+  <label><input type="radio" name="style" value="flat"><span>Flats ♭</span></label>
+  <label><input type="radio" name="style" value="mixed"><span>Mixed</span></label>
+</fieldset>
+<fieldset class="settings">
+  <legend>Names</legend>
+  <label><input type="radio" name="labels" value="letter" checked><span>C D E</span></label>
+  <label><input type="radio" name="labels" value="solfege"><span>Do Re Mi</span></label>
+</fieldset>
+
+<script>
+(() => {
+  const SHARP = ["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"];
+  const FLAT  = ["C","D♭","D","E♭","E","F","G♭","G","A♭","A","B♭","B"];
+  const $ = id => document.getElementById(id);
+  const noteEl = $("note"), freqEl = $("freq"), needle = $("needle"),
+        centsEl = $("cents"), levelEl = $("level"), btn = $("toggle"), msg = $("msg"),
+        startBtn = $("start"), overlay = $("overlay"), stage = $("stage");
+
+  let ctx, analyser, stream, buf, raf, running = false;
+  let recent = [];            
+  let lastHeard = 0, lastDetect = 0, lastMatch = 0, history = [], ignorePc = -1;
+  let labels = "letter";      
+  let setting = "sharp";      
+  let target = 0, style = "sharp", locked = false, matchStart = 0, nextTimer;
+  const promptEl = $("prompt");
+  const SOLFEGE = { C: "Do", D: "Re", E: "Mi", F: "Fa", G: "Sol", A: "La", B: "Si" };
+  const spell = (pc, st) => {
+    const n = (st === "flat" ? FLAT : SHARP)[pc];
+    return labels === "solfege" ? SOLFEGE[n[0]] + n.slice(1) : n;
+  };
+
+  // Range ~28 Hz to ~1000 Hz.
+  function detectPitch(data, sampleRate) {
+    const n = data.length;
+    let mean = 0;
+    for (let i = 0; i < n; i++) mean += data[i];
+    mean /= n;
+    const d = new Float32Array(n);
+    let rms = 0;
+    for (let i = 0; i < n; i++) { d[i] = data[i] - mean; rms += d[i] * d[i]; }
+    rms = Math.sqrt(rms / n);
+    levelEl.style.width = Math.min(100, rms * 400) + "%";
+    if (rms < 0.002) return -1;
+
+    const cum = new Float64Array(n + 1);     
+    for (let i = 0; i < n; i++) cum[i + 1] = cum[i] + d[i] * d[i];
+
+    const minLag = Math.floor(sampleRate / 1000);
+    const maxLag = Math.min(Math.floor(sampleRate / 28), Math.floor(n * 0.6));
+    const corr = new Float32Array(maxLag + 2);
+    for (let lag = minLag - 1; lag <= maxLag + 1; lag++) {
+      let sum = 0;
+      const m = n - lag;
+      for (let i = 0; i < m; i++) sum += d[i] * d[i + lag];
+      corr[lag] = sum / (Math.sqrt(cum[m] * (cum[n] - cum[lag])) + 1e-9);
+    }
+    let best = -1, bestVal = 0;
+    for (let lag = minLag; lag <= maxLag; lag++) {
+      if (corr[lag] > bestVal) { bestVal = corr[lag]; best = lag; }
+    }
+    if (best < 0 || bestVal < 0.75) return -1;
+    for (let lag = minLag; lag <= maxLag; lag++) {
+      if (corr[lag] > corr[lag - 1] && corr[lag] >= corr[lag + 1] && corr[lag] > bestVal * 0.92) { best = lag; break; }
+    }
+    const a = corr[best - 1], b = corr[best], c = corr[best + 1];
+    const shift = (a - c) / (2 * (a - 2 * b + c) || 1);
+    return sampleRate / (best + (isFinite(shift) ? shift : 0));
+  }
+
+  function median(arr) {
+    const s = [...arr].sort((x, y) => x - y);
+    return s[Math.floor(s.length / 2)];
+  }
+
+  function show(freq) {
+    const midi = 69 + 12 * Math.log2(freq / 440);
+    const nearest = Math.round(midi);
+    const cents = Math.round((midi - nearest) * 100);
+    const pc = ((nearest % 12) + 12) % 12;
+    if (ignorePc >= 0) { if (pc === ignorePc && pc !== target) return; ignorePc = -1; }
+    const name = spell(pc, style);
+    const octave = Math.floor(nearest / 12) - 1;
+
+    noteEl.innerHTML = name + "<sub>" + octave + "</sub>";
+    noteEl.classList.toggle("wrong", pc !== target);
+    const now = performance.now();
+    history.push({ t: now, ok: pc === target });
+    while (history.length && now - history[0].t > 1000) history.shift();
+    const matches = history.filter(h => h.ok).length;
+    if (matches >= 3 && matches * 2 >= history.length) hit();
+    freqEl.textContent = freq.toFixed(1) + " Hz";
+    centsEl.textContent = cents === 0 ? "In tune" : (cents > 0 ? "+" : "") + cents + " cents";
+    needle.style.left = (50 + cents) + "%";
+    needle.style.opacity = 1;
+    needle.style.background = Math.abs(cents) <= 5 ? "var(--good)" : "var(--accent)";
+  }
+
+  function fade() {
+    needle.style.opacity = .25;
+    matchStart = 0;
+    ignorePc = -1;
+  }
+
+  function loop() {
+    const now = performance.now();
+    if (now - lastDetect < 50) { raf = requestAnimationFrame(loop); return; }
+    lastDetect = now;
+    analyser.getFloatTimeDomainData(buf);
+    const f = detectPitch(buf, ctx.sampleRate);
+    if (f > 0) {
+      recent.push(f);
+      if (recent.length > 5) recent.shift();
+      lastHeard = now;
+      if (!locked) show(median(recent));
+    } else if (now - lastHeard > 400 && !locked) {
+      recent = [];
+      fade();
+    }
+    raf = requestAnimationFrame(loop);
+  }
+
+  async function start() {
+    msg.textContent = "";
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
+      });
+    } catch (err) {
+      msg.textContent = "Microphone access was blocked. Allow it in your browser's site settings, then try again.";
+      return;
+    }
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 8192;
+    buf = new Float32Array(analyser.fftSize);
+    src.connect(analyser);
+    running = true;
+    overlay.hidden = true;
+    stage.classList.remove("off");
+    btn.hidden = false;
+    freqEl.textContent = "Listening…";
+    loop();
+  }
+
+  function stop() {
+    running = false;
+    cancelAnimationFrame(raf);
+    stream.getTracks().forEach(t => t.stop());
+    ctx.close();
+    overlay.hidden = false;
+    stage.classList.add("off");
+    btn.hidden = true;
+    clearTimeout(nextTimer);
+    locked = false;
+    noteEl.classList.remove("hit", "wrong");
+    promptEl.classList.remove("hit");
+    ignorePc = -1;
+    noteEl.textContent = "–";
+    freqEl.textContent = "Press start and play or sing a note.";
+    centsEl.textContent = "";
+    levelEl.style.width = "0";
+    fade();
+  }
+
+  function article(name) { return labels === "letter" && "AEF".includes(name[0]) ? "an" : "a"; }
+
+  function renderPrompt() {
+    const name = spell(target, style);
+    promptEl.textContent = "Play " + article(name) + " " + name;
+  }
+
+  function newTarget() {
+    let pc;
+    do { pc = Math.floor(Math.random() * 12); } while (pc === target && running);
+    target = pc;
+    style = setting === "mixed" ? (Math.random() < 0.5 ? "sharp" : "flat") : setting;
+    renderPrompt();
+  }
+
+  function hit() {
+    if (locked) return;
+    locked = true;
+    noteEl.classList.add("hit");
+    noteEl.classList.remove("wrong");
+    promptEl.classList.add("hit");
+    nextTimer = setTimeout(() => {
+      locked = false;
+      matchStart = 0;
+      history = [];
+      recent = [];
+      noteEl.classList.remove("hit");
+      promptEl.classList.remove("hit");
+      noteEl.textContent = "–";
+      freqEl.textContent = "Listening…";
+      centsEl.textContent = "";
+      fade();
+      const prev = target;
+      newTarget();
+      ignorePc = prev;
+    }, 1000);
+  }
+
+  document.querySelectorAll('input[name="style"]').forEach(r =>
+    r.addEventListener("change", () => {
+      setting = r.value;
+      style = setting === "mixed" ? (Math.random() < 0.5 ? "sharp" : "flat") : setting;
+      renderPrompt();
+    }));
+
+  document.querySelectorAll('input[name="labels"]').forEach(r =>
+    r.addEventListener("change", () => {
+      labels = r.value;
+      noteEl.classList.toggle("long", labels === "solfege");
+      renderPrompt();
+    }));
+
+  newTarget();
+  btn.addEventListener("click", () => running ? stop() : start());
+  startBtn.addEventListener("click", start);
+})();
+</script>
+</body>
+</html>
