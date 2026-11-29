@@ -156,7 +156,7 @@
     for (let i = 0; i < n; i++) { d[i] = data[i] - mean; rms += d[i] * d[i]; }
     rms = Math.sqrt(rms / n);
     levelEl.style.width = Math.min(100, rms * 400) + "%";
-    if (rms < 0.002) return -1;
+    if (rms < 0.01) return -1;
 
     const cum = new Float64Array(n + 1);     
     for (let i = 0; i < n; i++) cum[i + 1] = cum[i] + d[i] * d[i];
@@ -174,7 +174,7 @@
     for (let lag = minLag; lag <= maxLag; lag++) {
       if (corr[lag] > bestVal) { bestVal = corr[lag]; best = lag; }
     }
-    if (best < 0 || bestVal < 0.75) return -1;
+    if (best < 0 || bestVal < 0.9) return -1;
     for (let lag = minLag; lag <= maxLag; lag++) {
       if (corr[lag] > corr[lag - 1] && corr[lag] >= corr[lag + 1] && corr[lag] > bestVal * 0.92) { best = lag; break; }
     }
